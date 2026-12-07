@@ -1,0 +1,13 @@
+{
+  "name": "duelbase-server",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "durable_objects": { "bindings": [ { "name": "ROOM", "class_name": "Room" } ] },
+  "migrations": [ { "tag": "v1", "new_sqlite_classes": [ "Room" ] } ],
+  "vars": {
+    "ALLOWED_ORIGINS": "",
+    "DISCONNECT_FORFEIT_SEC": "60",
+    "QUESTION_SEC": "30",
+    "DECLARATION_SEC": "90"
+  }
+}
