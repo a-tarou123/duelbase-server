@@ -32,6 +32,7 @@ export function createHost(seed){
     CARD_ARTS:{}, CARD_BACK:'', ENEMY_BUSTS:{}, ENEMY_PORTRAITS:{}, PLAYER_BUST:'', PLAYER_PORTRAIT:'',
   };
   const E = createEngine(env);
+  E.setRule('standard'); // 対戦はスタンダードルールで行う（デッキ・初期デッキもスタンダード用になる）
   const errors = [];
 
   // 画面の演出待ち・順番待ちのタイマーを、時間を進めて全部消化する（途中で質問が出たら、その質問を残して止まる）

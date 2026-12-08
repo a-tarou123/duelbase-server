@@ -13402,5 +13402,5 @@ function dbgSync(){
 })();
 
 ;render = function(){}; // サーバーでは画面を描かない
-return { applyCommand, engineView, engineQuestion, startPvpMatch, pvpDeckList, getState:()=>state, FREE_DECL_WHEN, FREE_DECL_LIMIT };
+return { applyCommand, engineView, engineQuestion, startPvpMatch, pvpDeckList, setRule, getState:()=>state, FREE_DECL_WHEN, FREE_DECL_LIMIT };
 }
