@@ -2644,6 +2644,7 @@ function startFusion(card, idx){
 function synchroSrc(idx){ return {uid:'__synchro'+idx, name:'シンクロ召喚', type:'spell', synchro:true, fusionFrom:'synchro'}; }
 function synchroOptions(idx){ return fusionOptions(synchroSrc(idx), idx); }
 function startSynchro(idx){
+  if(state.pvpnet){ pvpnCmd({type:'synchroSummon'}); return; }
   if(!isMainPhase()){ state.message = 'シンクロ召喚はメインフェイズにしか行えません。'; render(); return; }
   const src = synchroSrc(idx);
   if(fusionOptions(src, idx).length===0){ state.message = fusionBlockMessage(src, idx); render(); return; }
@@ -2654,6 +2655,7 @@ function startSynchro(idx){
 function freeFusionSrc(idx){ return {uid:'__ffusion'+idx, name:'融合召喚', type:'spell', freeFusion:true, fusionFrom:'handField'}; }
 function freeFusionOptions(idx){ return fusionOptions(freeFusionSrc(idx), idx); }
 function startFreeFusion(idx){
+  if(state.pvpnet){ pvpnCmd({type:'fusionSummon'}); return; }
   if(!isMainPhase()){ state.message = '融合召喚はメインフェイズにしか行えません。'; render(); return; }
   const src = freeFusionSrc(idx);
   if(fusionOptions(src, idx).length===0){ state.message = '融合召喚できる組み合わせがありません（素材が揃っていない、またはモンスターゾーンに空きがありません）。'; render(); return; }
@@ -4583,9 +4585,7 @@ function render(){
 }
 let _fxLast = null;
 function renderCore(){
-  try{ purgeTokens(); }catch(e){}
-  sweepStrayCards();
-  recomputeAuras();
+  if(!state.pvpnet){ try{ purgeTokens(); }catch(e){} sweepStrayCards(); recomputeAuras(); }
   const board = document.getElementById('board');
   // +／-やℹ️ボタンのたびに再描画で先頭に戻ってしまわないよう、デッキ編成画面のスクロール位置を保持する
   const prevScrollable = board.querySelector('.player-zone');
@@ -4597,6 +4597,11 @@ function renderCore(){
     clearSidePortraits();
     board.appendChild(renderModeSelect());
     if(state.modal) board.appendChild(renderModal());
+    return;
+  }
+  if(state.mode==='pvpnet' && !(PVPN.view && PVPN.screen==='game')){
+    clearSidePortraits();
+    board.appendChild(pvpnRender());
     return;
   }
   if(state.mode==='rules'){
@@ -4643,8 +4648,8 @@ function renderCore(){
     return;
   }
 
-  const bottomIdx = state.cpu ? 0 : state.current;
-  const topIdx = state.cpu ? 1 : opp();
+  const bottomIdx = state.pvpnet ? state.pvpSeat : (state.cpu ? 0 : state.current);
+  const topIdx = state.pvpnet ? 1-state.pvpSeat : (state.cpu ? 1 : opp());
   const p = state.players[bottomIdx];
   const o = state.players[topIdx];
 
@@ -4655,7 +4660,7 @@ function renderCore(){
 
   const topbar = el('div','topbar');
   const info = el('div');
-  info.innerHTML = `<div class="turn-info">ターン ${state.turnCount} — ${state.players[state.current].name}の番</div><div class="phase-label">${phaseLabel(state.phase)}</div>`;
+  info.innerHTML = `<div class="turn-info">ターン ${state.turnCount} — ${state.players[state.current].name}の番</div><div class="phase-label">${phaseLabel(state.phase)}</div>` + (state.pvpnet ? '<div id="pvn-timer"></div>' : '');
   const btnGroup = el('div','topbar-icons');
   const settingsBtn = el('button','icon-btn');
   settingsBtn.innerHTML = '&#9881;';
@@ -4669,6 +4674,7 @@ function renderCore(){
   portraitBtn.innerHTML = document.body.classList.contains('portraits-hidden') ? '&#128100;&#8203;' : '&#128065;';
   portraitBtn.title = document.body.classList.contains('portraits-hidden') ? '立ち絵を表示' : '立ち絵を非表示';
   portraitBtn.onclick = ()=>{ document.body.classList.toggle('portraits-hidden'); render(); };
+  if(state.pvpnet){ const sb = el('button','icon-btn'); sb.innerHTML = '&#127987;'; sb.title = '降参'; sb.onclick = ()=>pvpnSurrenderAsk(); btnGroup.appendChild(sb); }
   btnGroup.appendChild(settingsBtn);
   btnGroup.appendChild(logBtn);
   btnGroup.appendChild(portraitBtn);
@@ -4709,6 +4715,7 @@ function renderCore(){
   if(state.modal){
     board.appendChild(renderModal());
   }
+  if(state.pvpnet) board.appendChild(pvpnOverlay());
 }
 
 function renderEventBanner(){
@@ -4759,6 +4766,7 @@ function renderLogPanel(){
   return panel;
 }
 
+
 function renderModeSelect(){
   const wrap = el('div','player-zone');
   wrap.style.maxWidth = '520px';
@@ -4779,7 +4787,7 @@ function renderModeSelect(){
   add('ステージモードで遊ぶ（ラッシュデュエル）', stage('rush'), true);
   add('ステージモードで遊ぶ（スタンダードデュエル）', stage('standard'), true);
   add('対戦モードで遊ぶ（ラッシュデュエル・準備中）', null);
-  add('対戦モードで遊ぶ（スタンダードデュエル・準備中）', null);
+  add('🌐 2人対戦（オンライン・スタンダードデュエル）', ()=>{ setRule('standard'); pvpnOpen(); }, true);
   add('🃏 デッキ編集（ラッシュデュエル ※デッキは20〜30枚）', deck('rush'));
   add('🃏 デッキ編集（スタンダードデュエル ※デッキは40〜50枚）', deck('standard'));
   add('📖 図鑑（カード・プレイヤー・敵CPU・敵デッキ）', ()=>{ state.mode='zukan'; render(); });
@@ -5958,7 +5966,7 @@ function wrapZoneWithLp(zoneEl, player, side, isActive, ownerIdx){
 }
 
 function renderZone(player, ownerIdx){
-  const isOpponent = ownerIdx !== state.current;
+  const isOpponent = state.pvpnet ? ownerIdx !== state.pvpSeat : ownerIdx !== state.current;
   const zone = el('div','player-zone'+(isOpponent?' opponent':''));
   const title = el('div','zone-title');
   const gySpan = el('span');
@@ -6098,7 +6106,7 @@ function renderCard(c, ctx){
     } else {
       card.textContent = '伏せカード';
     }
-    const canReveal = state.cpu ? (ctx.owner===0) : (ctx.owner===state.current);
+    const canReveal = state.pvpnet ? (ctx.owner===state.pvpSeat) : (state.cpu ? (ctx.owner===0) : (ctx.owner===state.current));
     if(canReveal){
       const info = el('div','info-btn');
       info.innerHTML = '&#9432;';
@@ -6214,6 +6222,7 @@ function applySelectionStyle(cardEl, c, ctx){
 }
 
 function onCardClick(c, ctx){
+  if(state.pvpnet) return pvpnCardClick(c, ctx);
   if(state.selection && state.selection.mode==='attack-target' && (state.phase!=='battle' || (ctx.location==='field' && ctx.owner===state.current))) state.selection = null; // 前のバトルの「攻撃対象を選ぶ」が残っていると、モンスター効果などのクリックが無視されてしまう
   const sel = state.selection;
 
@@ -6363,6 +6372,7 @@ function onCardClick(c, ctx){
 
 function handleDropOnField(uid){
   if(!uid) return;
+  if(state.pvpnet) return pvpnDrop(uid, 'field');
   const p = me();
   const card = p.hand.find(c=>c.uid===uid);
   if(!card || card.type!=='monster') return;
@@ -6371,6 +6381,7 @@ function handleDropOnField(uid){
 
 function handleDropOnSpellTrap(uid){
   if(!uid) return;
+  if(state.pvpnet) return pvpnDrop(uid, 'st');
   const p = me();
   const card = p.hand.find(c=>c.uid===uid);
   if(!card || card.type==='monster') return;
@@ -7866,6 +7877,7 @@ function applySetDestroy(card, target, targetOwner){
 }
 
 function setSpellTrap(card){
+  if(state.pvpnet){ pvpnCmd({type:'setSpellTrap', cardUid:card.uid}); return; }
   const p = me();
   const slotIdx = p.spellTrap.findIndex(s=>s===null);
   if(slotIdx===-1){
@@ -10904,6 +10916,7 @@ function togglePosition(uidHint){
 }
 
 function advancePhase(){
+  if(state.pvpnet){ if(PVPN.view && !PVPN.view.question && state.current===state.pvpSeat) pvpnCmd({type:state.phase==='end'?'endTurn':'advancePhase'}); return; }
   if(state.selection && state.selection.mode==='attack-target') state.selection = null;
   const order = ['draw','main1','battle','main2','end'];
   const idx = order.indexOf(state.phase);
@@ -11209,13 +11222,13 @@ function engineCardView(c){
 }
 function engineView(idx){
   const pl = (p,i)=>{
-    const open = {name:p.name, lp:p.lp, deckCount:p.deck.length, handCount:p.hand.length, extraDeckCount:p.extraDeck.length,
+    const open = {name:p.name, deckKey:p.deckKey||null, lp:p.lp, deckCount:p.deck.length, handCount:p.hand.length, extraDeckCount:p.extraDeck.length,
       field:p.field.map(engineCardView), graveyard:p.graveyard.map(engineCardView), banished:p.banished.map(engineCardView), normalSummonUsed:!!p.normalSummonUsed};
     if(i===idx){ open.hand = p.hand.map(engineCardView); open.extraDeck = p.extraDeck.map(engineCardView); open.spellTrap = p.spellTrap.map(engineCardView); }
     else { open.spellTrap = p.spellTrap.map(c=> c ? (c.faceDown ? {uid:c.uid, faceDown:true} : engineCardView(c)) : null); } // 相手の伏せカードは「ある」ことだけ
     return open;
   };
-  return {api:ENGINE_API, you:idx, current:state.current, phase:state.phase, turnCount:state.turnCount, gameOver:!!state.gameOver, players:state.players.map(pl), question:(()=>{ const q=engineQuestion(); if(!q) return null; if(q.to!==undefined && q.to!==idx) return {kind:'waiting', to:q.to}; return q; })()};
+  return {api:ENGINE_API, you:idx, current:state.current, phase:state.phase, turnCount:state.turnCount, gameOver:!!state.gameOver, message:state.message||'', firstTurnOfGame:!!state.firstTurnOfGame, players:state.players.map(pl), question:(()=>{ const q=engineQuestion(); if(!q) return null; if(q.to!==undefined && q.to!==idx) return {kind:'waiting', to:q.to}; return q; })()};
 }
 function engineQuestion(){
   const sel = state.selection, m = state.modal;
@@ -11245,6 +11258,18 @@ function engineQuestion(){
       const cands = fusionPool(card, idx, from, true).filter(e=>allSlots.some(s=>fusionSlotMatches(s, e.c, e.anyOpp ? 'field' : e.zone)));
       return {kind:'chooseCards', to:idx, purpose:'fusion-material', fmUid:fm.uid, min:fusionMinLen(fm, sy), max:vars[vars.length-1].length, chosen:fs.chosen.slice(), pool:cands.map(e=>e.c.uid), poolInfo:cands.map(e=>({uid:e.c.uid, zone:e.zone}))};
     }
+    if(m.attrChange){
+      const ac=m.attrChange;
+      if(ac.stage==='monster'){ const ms=state.players[ac.idx].field.filter(x=>x && x.type==='monster'); return {kind:'chooseOption', to:ac.idx, purpose:'attrMonster', title:m.title||'', options:ms.map(x=>`${x.name}（属性: ${x.attribute||'なし'} / ATK${x.atk}）`), optionUids:ms.map(x=>x.uid)}; }
+      const tg=state.players[ac.idx].field.find(x=>x && x.uid===ac.uid);
+      return {kind:'chooseOption', to:ac.idx, purpose:'attrPick', title:(tg?tg.name:'')+'の新しい属性を選んでください', options:CHANGE_ATTRS.map(a=>a+'属性'+((tg&&tg.attribute===a)?'（現在）':''))};
+    }
+    if(m.releaseCost){ const rc=m.releaseCost; return {kind:'chooseCards', to:rc.ownerIdx, purpose:'release', cardUid:rc.card.uid, need:rc.need, chosen:rc.chosen.slice(), pool:releaseCandidates(rc.card, rc.ownerIdx).map(c=>c.uid), title:releaseCostText(rc.card)}; }
+    if(m.fieldPick){ const fp=m.fieldPick; return {kind:'chooseCards', to:fp.casterIdx, purpose:'fieldPick', cardUid:fp.card.uid, need:fp.need, chosen:fp.chosen.map(i=>fp.pool[i].card.uid), pool:fp.pool.map(t=>t.card.uid)}; }
+    if(m.duelRefPick){ const dp=m.duelRefPick, hs=state.players[dp.userIdx].hand.filter(h=>dp.refs.includes(h.uid)); return {kind:'chooseOption', to:dp.userIdx, purpose:'duelRef', title:m.title||'', options:hs.map(h=>`${h.name}（コスト${h.cost}・${h.attribute||'無'}属性）`), optionUids:hs.map(h=>h.uid)}; }
+    if(m.banishPick){ const bp=m.banishPick, own=state.players[bp.ownerIdx], src=own.field.find(x=>x && x.uid===bp.cardUid); const gn=String(src?src.substituteName||'':'').split('|').filter(Boolean); const ms=src?own.graveyard.filter(x=>x && x.type==='monster' && (!gn.length || gn.some(n=>nameOf(x).includes(n)))):[]; return {kind:'chooseOption', to:bp.ownerIdx, purpose:'banishPick', title:m.title||'墓地から除外するモンスターを選んでください', options:ms.map(x=>`${x.name}（ATK${x.atk} / DEF${x.def}）を除外`), optionUids:ms.map(x=>x.uid)}; }
+    if(m.substPick){ const sp=m.substPick, own=state.players[sp.ownerIdx], src=own.field.find(x=>x && x.uid===sp.cardUid); const ms=src?own.field.filter(x=>x && x.uid!==src.uid && x.type==='monster' && (!src.substituteRace || x.race===src.substituteRace) && (!src.substituteAttribute || x.attribute===src.substituteAttribute) && (!src.substituteName || nameOf(x).includes(src.substituteName))):[]; return {kind:'chooseOption', to:sp.ownerIdx, purpose:'substPick', title:m.title||'身代わりにリリースするモンスターを選んでください', options:ms.map(x=>`${x.name}（ATK${x.atk} / DEF${x.def}）をリリース`), optionUids:ms.map(x=>x.uid)}; }
+    if(Array.isArray(m.peekList)) return {kind:'acknowledge', purpose:'peek', to:state.current, title:m.title||'相手の伏せカード', body:m.peekList.length ? m.peekList.map(c=>`${c.name}（${c.type}）`).join('、') : '相手に伏せカードはありません。'};
     if(m.aiThinking) return {kind:'busy', to:(state.cpu?0:state.current), purpose:'judging'};
     if(m.freeDeclare){
       const fd=m.freeDeclare, di=(state.cpu?0:state.current);
@@ -11453,6 +11478,35 @@ function applyCommand(cmd){
               const c2 = zone.find(x=>x && x.uid===u); if(c2){ onCardClick(c2, {location: q0.purpose==='effect-target' ? 'field' : 'spellTrap', owner:oi}); break; }
             }
           }); }
+        else if(q0.kind==='chooseOption' && q0.purpose==='attrMonster'){
+          const ac = state.modal.attrChange;
+          if(cmd.choice===null) cancelEffectActivation(ac.card, ac.idx);
+          else { const u = q0.optionUids[+cmd.choice]; if(!u) return fail('選択肢がありません'); ac.uid = u; ac.stage = 'attr'; render(); } }
+        else if(q0.kind==='chooseOption' && q0.purpose==='attrPick'){
+          const ac = state.modal.attrChange;
+          if(cmd.choice===null) cancelEffectActivation(ac.card, ac.idx);
+          else { const a = CHANGE_ATTRS[+cmd.choice]; if(!a) return fail('選択肢がありません'); const tg = state.players[ac.idx].field.find(x=>x && x.uid===ac.uid); if(tg && tg.attribute===a) return fail('いまと同じ属性には変えられません'); finishChangeAttribute(ac, a); } }
+        else if(q0.kind==='chooseCards' && q0.purpose==='release'){
+          const rc = state.modal.releaseCost;
+          if(cmd.choice===null){ state.modal = rc.card._fusBack || null; render(); }
+          else { const ch = [...new Set(cmd.choice||[])]; if(ch.length!==q0.need || !ch.every(u=>q0.pool.includes(u))) return fail('リリースするモンスターは '+q0.need+' 体、選べる中から選んでください'); rc.chosen = ch; confirmReleaseCost(); } }
+        else if(q0.kind==='chooseCards' && q0.purpose==='fieldPick'){
+          const fp = state.modal.fieldPick;
+          if(cmd.choice===null) cancelEffectActivation(fp.card, fp.casterIdx);
+          else { const ch = [...new Set(cmd.choice||[])]; if(ch.length!==q0.need || !ch.every(u=>q0.pool.includes(u))) return fail('対象は '+q0.need+' 枚、選べる中から選んでください');
+            fp.chosen = []; ch.forEach(u=>{ const i = fp.pool.findIndex(t=>t.card.uid===u); if(state.modal && state.modal.fieldPick) confirmFieldPick(i); }); } }
+        else if(q0.kind==='chooseOption' && q0.purpose==='duelRef'){
+          const dp = state.modal.duelRefPick; const u = q0.optionUids[+cmd.choice];
+          const src = state.players.flatMap(q=>q.spellTrap).find(x=>x && x.uid===dp.cardUid);
+          if(cmd.choice===null){ state.modal = null; if(src && src._duelUse) delete src._duelUse[dp.userIdx]; render(); }
+          else { const h = state.players[dp.userIdx].hand.find(x=>x.uid===u); if(!h) return fail('選択肢がありません'); state.modal = null; if(src) finishDuelSummon(src, dp.userIdx, h, false); render(); } }
+        else if(q0.kind==='chooseOption' && q0.purpose==='banishPick'){
+          const bp = state.modal.banishPick; const own = state.players[bp.ownerIdx]; const src = own.field.find(x=>x && x.uid===bp.cardUid); const mm = own.graveyard.find(x=>x && x.uid===q0.optionUids[+cmd.choice]);
+          if(!src || !mm) return fail('選択肢がありません'); state.modal = null; doGraveBanishGuard(bp.ownerIdx, src, mm, bp.cause); recomputeAuras(); render(); }
+        else if(q0.kind==='chooseOption' && q0.purpose==='substPick'){
+          const sp = state.modal.substPick; const own = state.players[sp.ownerIdx]; const src = own.field.find(x=>x && x.uid===sp.cardUid); const mm = own.field.find(x=>x && x.uid===q0.optionUids[+cmd.choice]);
+          if(!src || !mm) return fail('選択肢がありません'); state.modal = null; recomputeAuras(); doSubstituteRelease(sp.ownerIdx, src, mm, sp.cause); recomputeAuras(); render(); }
+        else if(q0.kind==='acknowledge' && q0.purpose==='peek'){ state.modal = null; render(); }
         else if(q0.kind==='chooseOption' && (cmd.choice===null || cmd.choice===undefined) && state.modal.onCancel){ const oc = state.modal.onCancel; closeModal(); oc(); }
         else if(q0.kind==='chooseOption'){ const i = +cmd.choice; const ch = state.modal.choices[i]; if(!ch) return fail('選択肢がありません'); closeModal(); ch.onClick(); }
         else if(q0.kind==='chooseCards' && q0.purpose==='tribute'){
@@ -11502,6 +11556,12 @@ function renderControlsInner(){
     return ctrl;
   }
 
+  if(state.pvpnet && state.current!==state.pvpSeat){
+    ctrlPlaceholders(ctrl);
+    const wb = el('button','primary'); wb.textContent = '相手の番です…'; wb.disabled = true; ctrl.appendChild(wb);
+    ctrlAddChar(ctrl, state.current);
+    return ctrl;
+  }
   const sel = state.selection;
   if(sel && sel.mode==='summon-tribute'){
     const confirmBtn = el('button','primary');
@@ -11579,6 +11639,7 @@ function renderControlsInner(){
       state.modal = {title:'表示形式を変えるモンスターを選んでください', body:'選んだモンスターの、攻撃表示と守備表示を入れ替えます。',
         choices: attackers.map(c=>({label:`${c.name}（現在: ${c.position==='defense'?'守備':'攻撃'}表示 → ${c.position==='defense'?'攻撃':'守備'}表示にする）`, onClick:()=>{
           state.modal = null;
+          if(state.pvpnet){ pvpnCmd({type:'changePosition', cardUid:c.uid}); return; }
           c.position = c.position==='defense' ? 'attack' : 'defense';
           state.message = `${c.name}を${c.position==='defense'?'守備':'攻撃'}表示にした。`;
           render();
@@ -11589,12 +11650,12 @@ function renderControlsInner(){
   }
 
   { // シンクロ召喚・融合召喚（カード不要）のボタンは、デッキに該当がなくても常に表示（押せないだけ）。画面の大きさを固定するため
-    const hasSyn = me()===state.players[0] && me().extraDeck.some(c=>c.isSynchro);
+    const hasSyn = (state.pvpnet || me()===state.players[0]) && me().extraDeck.some(c=>c.isSynchro);
     const synBtn = el('button'); synBtn.textContent = 'シンクロ召喚';
     synBtn.disabled = !(hasSyn && isMainPhase() && synchroOptions(state.current).length>0);
     synBtn.onclick = ()=>startSynchro(state.current);
     ctrl.appendChild(synBtn);
-    const hasFF = me()===state.players[0] && me().extraDeck.some(c=>c.fusionFree);
+    const hasFF = (state.pvpnet || me()===state.players[0]) && me().extraDeck.some(c=>c.fusionFree);
     const ffBtn = el('button'); ffBtn.textContent = '融合召喚';
     ffBtn.disabled = !(hasFF && isMainPhase() && freeFusionOptions(state.current).length>0);
     ffBtn.onclick = ()=>startFreeFusion(state.current);
