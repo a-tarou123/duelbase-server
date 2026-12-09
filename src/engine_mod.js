@@ -4156,7 +4156,7 @@ function pvpDeckList(){
   return [{key:'starter', name:'魔道の申し子アイリス', ace:STARTER_ACE_IDS}].concat(ENEMY_ROSTER.map(e=>({key:e.enemyId, name:e.name, ace:e.aiCardIds||[]})));
 }
 function pvpResolveDeck(key){
-  if(key==='starter') return {name:'魔道の申し子アイリス', deckIds:STARTER_DECK_IDS, extraIds:STARTER_EXTRA_IDS, aceIds:STARTER_ACE_IDS, portrait:null};
+  if(key==='starter') return {name:'魔道の申し子アイリス', deckIds:STARTER_DECK_IDS, extraIds:STARTER_EXTRA_IDS, aceIds:STARTER_ACE_IDS, portrait:(typeof PLAYER_PORTRAIT!=='undefined' && PLAYER_PORTRAIT) ? PLAYER_PORTRAIT : null};
   const e = ENEMY_ROSTER.find(x=>x.enemyId===key); if(!e) return null;
   return {name:e.name, deckIds:e.deckCardIds, extraIds:e.extraCardIds||[], aceIds:e.aiCardIds||[], portrait:e.portrait||null};
 }
@@ -11228,7 +11228,7 @@ function engineView(idx){
     else { open.spellTrap = p.spellTrap.map(c=> c ? (c.faceDown ? {uid:c.uid, faceDown:true} : engineCardView(c)) : null); } // 相手の伏せカードは「ある」ことだけ
     return open;
   };
-  return {api:ENGINE_API, you:idx, current:state.current, phase:state.phase, turnCount:state.turnCount, gameOver:!!state.gameOver, message:state.message||'', firstTurnOfGame:!!state.firstTurnOfGame, players:state.players.map(pl), question:(()=>{ const q=engineQuestion(); if(!q) return null; if(q.to!==undefined && q.to!==idx) return {kind:'waiting', to:q.to}; return q; })()};
+  return {api:ENGINE_API, you:idx, current:state.current, phase:state.phase, turnCount:state.turnCount, gameOver:!!state.gameOver, message:state.message||'', firstTurnOfGame:!!state.firstTurnOfGame, players:state.players.map(pl), question:(()=>{ const q=engineQuestion(); if(!q) return null; if(q.to!==undefined && q.to!==idx) return {kind:'waiting', to:q.to}; const ids=[].concat(q.pool||[], (q.options&&typeof q.options[0]==='string')?[]:(q.options||[])); if(ids.length){ const cards={}; state.players.forEach((P,pi)=>{ [P.hand,P.deck,P.graveyard,P.banished,P.extraDeck,P.field,P.spellTrap].forEach(z=>z.forEach(c=>{ if(c && ids.includes(c.uid)) cards[c.uid] = (pi!==idx && c.faceDown) ? {uid:c.uid, faceDown:true} : engineCardView(c); })); }); return Object.assign({}, q, {poolCards:cards}); } return q; })()};
 }
 function engineQuestion(){
   const sel = state.selection, m = state.modal;
