@@ -11272,7 +11272,7 @@ function engineQuestion(){
     if(Array.isArray(m.peekList)) return {kind:'acknowledge', purpose:'peek', to:state.current, title:m.title||'相手の伏せカード', body:m.peekList.length ? m.peekList.map(c=>`${c.name}（${c.type}）`).join('、') : '相手に伏せカードはありません。'};
     if(m.aiThinking) return {kind:'busy', to:(state.cpu?0:state.current), purpose:'judging'};
     if(m.freeDeclare){
-      const fd=m.freeDeclare, di=(state.cpu?0:state.current);
+      const fd=m.freeDeclare, di=(fd.declarerIdx!=null ? fd.declarerIdx : (state.cpu?0:state.current));
       if(fd.loading) return {kind:'busy', to:di, purpose:'judging'};
       if(fd.result) return {kind:'acknowledge', purpose:'declarationResult', to:di, title:m.title||'', valid:!!fd.result.valid, reasoning:engineText(fd.result.reasoning)};
       return {kind:'declaration', to:di, title:m.title||'', actor:engineCardView(fd.actorCard), target:fd.targetCard?engineCardView(fd.targetCard):null, scene:fd.scene||'', allowedEffects:fd.allowedEffects.slice(), needsValue:fd.allowedEffects.filter(t=>NEEDS_VALUE[t]), valueMax:FREE_DECL_VALUE_MAX, textMax:FREE_DECL_TEXT_MAX, timeLimit:FREE_DECL_TIME_LIMIT, error:fd.error||null, left:fdLeft(di)};
@@ -11381,7 +11381,7 @@ function applyCommand(cmd){
           const dc = state.modal.discardCost;
           if(cmd.choice===null){ state.modal = dc.card._fusBack || null; render(); }
           else { const ch = [...new Set(cmd.choice||[])]; if(ch.length!==q0.need || !ch.every(u=>q0.pool.includes(u))) return fail('コストは '+q0.need+' 枚、選べる中から選んでください'); dc.chosen = ch; confirmDiscardCost(); } }
-        else if(q0.kind==='acknowledge'){ const cb = state.modal.onClose, rt = state.modal.returnTo; state.modal = rt || null; render(); if(cb) cb(); }
+        else if(q0.kind==='acknowledge' && q0.purpose!=='declarationResult' && q0.purpose!=='objectionNotice' && q0.purpose!=='peek'){ const cb = state.modal.onClose, rt = state.modal.returnTo; state.modal = rt || null; render(); if(cb) cb(); }
         else if(q0.kind==='chooseOption' && q0.purpose==='fusionMonster'){
           const fs = state.modal.fusionSelect;
           if(cmd.choice===null){ cancelFusion(fs); }
@@ -11432,7 +11432,7 @@ function applyCommand(cmd){
           else if(cmd.choice==='free'){
             if(!bc.canFreeDefend) return fail('自由宣言は使えません');
             state.modal = null;
-            openFreeDeclareModal({ title:`${bc.targetCard.name}の自由宣言（戦闘破壊を切り抜ける）`, scene:`${bc.attackerCard.name}（ATK${bc.attackerCard.atk}）の攻撃を受けて、${bc.targetCard.name}が戦闘で破壊されそうな状況`, actorCard:bc.targetCard, targetCard:bc.attackerCard, allowedEffects:['negateDestroy','atkUp','defUp','atkDown','defDown'], onResolve:(result)=>resolveFreeDeclareDefend(bc.attackerUid, bc.targetUid, bc.defenderIdx, result) }); }
+            openFreeDeclareModal({ title:`${bc.targetCard.name}の自由宣言（戦闘破壊を切り抜ける）`, scene:`${bc.attackerCard.name}（ATK${bc.attackerCard.atk}）の攻撃を受けて、${bc.targetCard.name}が戦闘で破壊されそうな状況`, actorCard:bc.targetCard, targetCard:bc.attackerCard, allowedEffects:['negateDestroy','atkUp','defUp','atkDown','defDown'], declarerIdx:bc.defenderIdx, onResolve:(result)=>resolveFreeDeclareDefend(bc.attackerUid, bc.targetUid, bc.defenderIdx, result) }); }
           else { if(!bc.traps.some(t=>t.uid===cmd.choice)) return fail('その罠は発動できません'); activateBattleTrap(cmd.choice, bc.attackerUid, bc.targetUid, bc.defenderIdx); } }
         else if(q0.kind==='yesNo' && q0.purpose==='aceNegate'){
           const ap = state.modal.aceNegatePrompt;
@@ -11718,6 +11718,7 @@ function openFreeDeclareModal(opts){
       actorCard: opts.actorCard,
       targetCard: opts.targetCard || null,
       declaration: '',
+      declarerIdx: (opts.declarerIdx!=null ? opts.declarerIdx : (state.cpu ? 0 : state.current)),
       scene: opts.scene || '',
       allowedEffects: opts.allowedEffects || ['atkUp','atkDown','defUp','defDown','destroy','toDefense','toAttack','lpHeal'],
       effectType: (opts.allowedEffects || ['atkUp'])[0],
@@ -11749,11 +11750,11 @@ async function submitFreeDeclare(){
   fd.error = null;
   render();
   { // 宣言したプレイヤー本人（使用中のデッキのキャラ）のカットインを出す。立ち絵が無いときだけ初期の立ち絵
-    const _di = state.cpu ? 0 : state.current;
+    const _di = (fd.declarerIdx!=null ? fd.declarerIdx : (state.cpu ? 0 : state.current));
     const _pt = (state.players[_di] && state.players[_di].portrait) || (typeof PLAYER_PORTRAIT !== 'undefined' ? PLAYER_PORTRAIT : null);
     if(_pt) showCutIn(_pt, _di===0 ? 'left' : 'right');
   }
-  const dIdx = state.cpu ? 0 : state.current;
+  const dIdx = (fd.declarerIdx!=null ? fd.declarerIdx : (state.cpu ? 0 : state.current));
   if(fdLeft(dIdx).declare<=0){ fd.loading = false; fd.error = '宣言できる回数が残っていません。'; render(); return; }
   fdUse(dIdx, 'declare');
   const pre = freeDeclPrecheck(fd.declaration, NEEDS_VALUE[fd.effectType] ? fd.value : null);
@@ -11781,7 +11782,7 @@ async function submitFreeDeclare(){
     render();
   } catch(e){
     fd.loading = false;
-    fdLeft(state.cpu ? 0 : state.current).declare++; // 判定エラーのときは回数を戻す
+    fdLeft(fd.declarerIdx!=null ? fd.declarerIdx : (state.cpu ? 0 : state.current)).declare++; // 判定エラーのときは回数を戻す
     fd.error = e.message || String(e);
     render();
   }
@@ -11980,6 +11981,7 @@ function renderModal(){
           actorCard: bc.targetCard,
           targetCard: bc.attackerCard,
           allowedEffects: ['negateDestroy','atkUp','defUp','atkDown','defDown'],
+          declarerIdx: bc.defenderIdx,
           onResolve: (result)=>resolveFreeDeclareDefend(bc.attackerUid, bc.targetUid, bc.defenderIdx, result)
         });
       };
@@ -13462,6 +13464,22 @@ function dbgSync(){
   render = function(){ const v = r0.apply(this, arguments); try{ dbgSync(); }catch(e){ console.error(e); } return v; };
 })();
 
-;render = function(){}; // サーバーでは画面を描かない
-return { applyCommand, engineView, engineQuestion, startPvpMatch, pvpDeckList, setRule, getState:()=>state, FREE_DECL_WHEN, FREE_DECL_LIMIT };
+// ---- 演出の記録（サーバーは描かず、「何が起きたか」を記録して画面側に送る） ----
+const __FX = []; let __lm = null;
+const __cv = c => (c && typeof c==='object' && c.uid) ? {__c:1, uid:c.uid, id:c.id} : c;
+const __rec = (t, a)=>{ __FX.push({t, a}); };
+render = function(){ if(state && state.message && state.message!==__lm){ __lm = state.message; __rec('msg', [engineText(state.message)]); } };
+fxOnCard = (uid, cls, life)=>__rec('fxOnCard', [uid, cls, life]);
+fxOnLpBanner = (o, c, l)=>__rec('fxOnLpBanner', [o, c, l]);
+fxTributeSlam = (u)=>__rec('fxTributeSlam', [u]);
+fxDestroyCard = (u)=>__rec('fxDestroyCard', [u]);
+fxBanner = (o, k, t)=>__rec('fxBanner', [o, k, t]);
+fxShake = (p)=>__rec('fxShake', [p]);
+fxNegateFlash = ()=>__rec('fxNegateFlash', []);
+playAttackRush = (a, t, d, done)=>{ __rec('rush', [a, t, !!d]); done(); };
+showActivationCutIn = (c, w)=>__rec('actCut', [__cv(c), !!w]);
+showFusionCutIn = (m, f, s)=>__rec('fusCut', [(m||[]).map(__cv), __cv(f), !!s]);
+fxStamp = (text, kind, ms)=>{ __rec('stamp', [text, kind, ms]); return Promise.resolve(); };
+showClashResult = (w, v)=>{ __rec('clash', [w, !!v]); return Promise.resolve(); };
+return { applyCommand, engineView, engineQuestion, startPvpMatch, pvpDeckList, setRule, getState:()=>state, drainFx:()=>__FX.splice(0), FREE_DECL_WHEN, FREE_DECL_LIMIT };
 }

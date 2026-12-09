@@ -34,9 +34,9 @@ export class Room extends DurableObject {
 
   send(ws, obj){ try{ ws.send(JSON.stringify(obj)); }catch(e){} }
   broadcast(obj){ this.seats.forEach(s=>{ if(s && s.connected) this.send(s.ws, obj); }); }
-  sendViews(){
-    if(!this.host) return; this.seq++;
-    this.seats.forEach((s,i)=>{ if(s && s.connected){ const v = this.host.view(i); v.deadline = this.qDeadline; this.send(s.ws, { t:'view', seq:this.seq, view:v }); } });
+  sendViews(fx){
+    if(!this.host) return; this.seq++; fx = fx || [];
+    this.seats.forEach((s,i)=>{ if(s && s.connected){ const v = this.host.view(i); v.deadline = this.qDeadline; this.send(s.ws, { t:'view', seq:this.seq, view:v, fx }); } });
   }
 
   async onMessage(ws, data){
@@ -114,7 +114,7 @@ export class Room extends DurableObject {
     const q = this.host.question();
     if(q && q.kind==='gameOver') return this.finish(q.winnerIdx, q.reason || 'gameover');
     if(q && q.kind!=='busy' && q.to!==undefined) this.qDeadline = Date.now() + this.questionSeconds(q)*1000; else this.qDeadline = null;
-    this.sendViews(); await this.scheduleAlarm();
+    this.sendViews(this.host.fxDrain()); await this.scheduleAlarm();
   }
   async scheduleAlarm(){
     const ts = [this.qDeadline, ...this.seats.map(s=>s && !s.connected ? s.discDeadline : null)].filter(x=>x);
