@@ -8,6 +8,7 @@
     "ALLOWED_ORIGINS": "",
     "DISCONNECT_FORFEIT_SEC": "60",
     "QUESTION_SEC": "30",
+    "TURN_SEC": "120",
     "DECLARATION_SEC": "90"
   }
 }
