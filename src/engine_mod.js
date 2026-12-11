@@ -8548,6 +8548,11 @@ function resolveAttackCore0(attackerUid, targetUid, battleEffect, battleEffectNa
 
   if(battleEffect==='reflectDestroy'){
     const aIdx = me().field.findIndex(c=>c && c.uid===attackerUid);
+    if(aIdx>=0 && attacker.effectProof && !attacker.effectNegated){
+      fxOnCard(attackerUid, 'fx-activate');
+      state.message = `${foe().name}が${battleEffectName}を発動！ しかし、${attacker.name}は効果では破壊されないため、跳ね返しは効かなかった。`;
+      checkGameOver(); render(); return;
+    }
     if(aIdx>=0 && !(attacker.effectProof && !attacker.effectNegated) && trySubstituteDestroy(state.current, attacker, 'effect')){
       state.message = `${foe().name}が${battleEffectName}を発動！ しかし、${attacker.name}は破壊を回避した。（${state.message}）`;
       checkGameOver(); render(); return;
@@ -11228,7 +11233,7 @@ function engineView(idx){
     else { open.spellTrap = p.spellTrap.map(c=> c ? (c.faceDown ? {uid:c.uid, faceDown:true} : engineCardView(c)) : null); } // 相手の伏せカードは「ある」ことだけ
     return open;
   };
-  return {api:ENGINE_API, you:idx, current:state.current, phase:state.phase, turnCount:state.turnCount, gameOver:!!state.gameOver, message:state.message||'', firstTurnOfGame:!!state.firstTurnOfGame, players:state.players.map(pl), question:(()=>{ const q=engineQuestion(); if(!q) return null; if(q.to!==undefined && q.to!==idx) return {kind:'waiting', to:q.to}; const ids=[].concat(q.pool||[], (q.options&&typeof q.options[0]==='string')?[]:(q.options||[])); if(ids.length){ const cards={}; state.players.forEach((P,pi)=>{ [P.hand,P.deck,P.graveyard,P.banished,P.extraDeck,P.field,P.spellTrap].forEach(z=>z.forEach(c=>{ if(c && ids.includes(c.uid)) cards[c.uid] = (pi!==idx && c.faceDown) ? {uid:c.uid, faceDown:true} : engineCardView(c); })); }); return Object.assign({}, q, {poolCards:cards}); } return q; })()};
+  return {api:ENGINE_API, you:idx, current:state.current, phase:state.phase, turnCount:state.turnCount, gameOver:!!state.gameOver, message:state.message||'', firstTurnOfGame:!!state.firstTurnOfGame, players:state.players.map(pl), question:(()=>{ const q=engineQuestion(); if(!q) return null; if(q.to!==undefined && q.to!==idx) return {kind:'waiting', to:q.to}; const ids=[].concat(q.pool||[], q.fmUid?[q.fmUid]:[], (q.kind==='yesNo' && q.cardUid)?[q.cardUid]:[], (q.options&&typeof q.options[0]==='string')?[]:(q.options||[])); if(ids.length){ const cards={}; state.players.forEach((P,pi)=>{ [P.hand,P.deck,P.graveyard,P.banished,P.extraDeck,P.field,P.spellTrap].forEach(z=>z.forEach(c=>{ if(c && ids.includes(c.uid)) cards[c.uid] = (pi!==idx && c.faceDown) ? {uid:c.uid, faceDown:true} : engineCardView(c); })); }); return Object.assign({}, q, {poolCards:cards}); } return q; })()};
 }
 function engineQuestion(){
   const sel = state.selection, m = state.modal;
@@ -13468,7 +13473,7 @@ function dbgSync(){
 const __FX = []; let __lm = null;
 const __cv = c => (c && typeof c==='object' && c.uid) ? {__c:1, uid:c.uid, id:c.id} : c;
 const __rec = (t, a)=>{ __FX.push({t, a}); };
-render = function(){ if(state && state.message && state.message!==__lm){ __lm = state.message; __rec('msg', [engineText(state.message)]); } };
+render = function(){ try{ if(state && state.players && state.mode){ purgeTokens(); sweepStrayCards(); recomputeAuras(); } }catch(e){} if(state && state.message && state.message!==__lm){ __lm = state.message; __rec('msg', [engineText(state.message)]); } };
 fxOnCard = (uid, cls, life)=>__rec('fxOnCard', [uid, cls, life]);
 fxOnLpBanner = (o, c, l)=>__rec('fxOnLpBanner', [o, c, l]);
 fxTributeSlam = (u)=>__rec('fxTributeSlam', [u]);

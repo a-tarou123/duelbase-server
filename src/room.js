@@ -10,7 +10,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.seats = [null, null];      // {name, deckKey, token, ws, connected, discDeadline}
     this.status = 'lobby';          // lobby → playing → ended
-    this.host = null; this.seq = 0; this.cmdCount = 0; this.qDeadline = null; this.queue = Promise.resolve();
+    this.host = null; this.seq = 0; this.cmdCount = 0; this.idle = [0,0]; this.qDeadline = null; this.queue = Promise.resolve();
     this.sockets = new Map();       // ws → {seat}
   }
   num(k, d){ const v = parseInt(this.env[k], 10); return Number.isFinite(v) && v>0 ? v : d; }
@@ -51,7 +51,7 @@ export class Room extends DurableObject {
       if(this.status!=='playing') return this.send(ws, {t:'result', id:m.id, ok:false, error:'試合中ではありません'});
       if(!m.cmd || typeof m.cmd!=='object' || typeof m.cmd.type!=='string') return this.send(ws, {t:'result', id:m.id, ok:false, error:'命令が不正です'});
       const r = await this.host.command(seat, m.cmd);   // by は必ずサーバーが座席で上書きする（なりすまし防止）
-      if(r.ok) this.cmdCount++;
+      if(r.ok){ this.cmdCount++; this.idle[seat] = 0; }
       this.send(ws, {t:'result', id:m.id, ok:!!r.ok, error:r.error||null});
       return this.afterChange();
     }
@@ -113,7 +113,9 @@ export class Room extends DurableObject {
     if(this.status!=='playing') return;
     const q = this.host.question();
     if(q && q.kind==='gameOver') return this.finish(q.winnerIdx, q.reason || 'gameover');
-    if(q && q.kind!=='busy' && q.to!==undefined) this.qDeadline = Date.now() + this.questionSeconds(q)*1000; else this.qDeadline = null;
+    if(q && q.kind!=='busy' && q.to!==undefined) this.qDeadline = Date.now() + this.questionSeconds(q)*1000;
+    else if(!q) this.qDeadline = Date.now() + this.num('TURN_SEC', 120)*1000;   // 質問がない（自由に操作できる）間の持ち時間。操作のたびに数え直す
+    else this.qDeadline = null;
     this.sendViews(this.host.fxDrain()); await this.scheduleAlarm();
   }
   async scheduleAlarm(){
@@ -125,7 +127,16 @@ export class Room extends DurableObject {
     if(this.status!=='playing') return; const now = Date.now();
     for(let i=0;i<2;i++){ const s = this.seats[i]; if(s && !s.connected && s.discDeadline && s.discDeadline<=now) return this.finish(1-i, 'disconnect'); }
     if(this.qDeadline && this.qDeadline<=now){
-      const q = this.host.question(); if(!q || q.to===undefined) return this.afterChange();
+      const q = this.host.question();
+      if(!q){ // 持ち時間切れ：手番の人のターンを終わらせる。2回続けて何もしなければ時間切れ負け
+        const cur = this.host.state().current;
+        this.idle[cur]++;
+        if(this.idle[cur]>=2) return this.finish(1-cur, 'timeout');
+        const r0 = await this.host.command(cur, {type:'endTurn'});
+        if(!r0.ok) return this.finish(1-cur, 'timeout');
+        this.cmdCount++; this.broadcast({t:'timeout', seat:cur, turn:true}); return this.afterChange();
+      }
+      if(q.to===undefined) return this.afterChange();
       // 時間切れは「何もしない」側の答え（やめる／通す／いいえ）を自動で出す。出せない質問は、時間切れ負け
       const auto = q.kind==='response' ? {objected:false} : q.kind==='yesNo' ? false : q.kind==='acknowledge' ? true : null;
       const r = await this.host.command(q.to, {type:'answer', choice:auto});
