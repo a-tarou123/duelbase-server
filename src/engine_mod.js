@@ -1000,6 +1000,7 @@ const FREE_DECL_WHEN = {
   spellTrapLeave: true, // 相手の魔法・罠で、自分のモンスターが破壊・除外・バウンスなどで場を離れるとき（効果の無効）
   monsterFxLeave: true, // 相手のモンスター効果で、自分のモンスターが破壊・除外・バウンスなどで場を離れるとき（効果の無効）
   attack: false,        // 自分が攻撃するとき（「自由宣言で攻撃する」）
+  attackWeak: true,     // 自分が攻撃するとき、相手モンスターのほうが強くて勝てない場合に、自由宣言（攻撃力アップなど）で逆転を狙える（CPU戦のみ）
   activate: false       // 自分が魔法・罠を発動するとき（「自由宣言で発動する」）
 };
 // 1試合あたりの回数（宣言＝自由宣言をする回数、異議＝相手の宣言に異議を唱える回数。プレイヤー・CPUとも同じ）。あとで変更可
@@ -1224,7 +1225,7 @@ function fdTimerEl(key){
 }
 // 判定結果の演出：宣言した側と異議を唱えた側のキャラがぶつかり、勝ったほうが押しのけて表示される（スマホ=縦：自分は下から上へ／相手は上から下へ、PC=横：自分は左から／相手は右から）
 function showClashResult(winnerIdx, valid){
-  const text = valid ? '通った！' : '却下！', kind = valid ? 'ok' : 'ng';
+  const text = valid ? '待った！' : '却下！', kind = valid ? 'ok' : 'ng';
   return new Promise(res=>{
     try{
       const lv = fxLevel();
@@ -1632,7 +1633,7 @@ async function runDeclarationFlow(info){
 
 (function(){ const _rdf = runDeclarationFlow; window.runDeclarationFlow = runDeclarationFlow = async function(info){
   const r = await _rdf(info);
-  try{ if(r && !r.lightNg){ if(r.objected){ await showClashResult(r.valid ? info.declarerIdx : 1-info.declarerIdx, r.valid); } else { await fxStamp(r.valid ? '通った！' : '却下！', r.valid ? 'ok' : 'ng', 800); } } else if(r && r.lightNg){ await fxStamp('却下！', 'ng', 800); } }catch(e){}
+  try{ if(r && !r.lightNg){ if(r.objected){ await showClashResult(r.valid ? info.declarerIdx : 1-info.declarerIdx, r.valid); } else { await fxStamp(r.valid ? '待った！' : '却下！', r.valid ? 'ok' : 'ng', 800); } } else if(r && r.lightNg){ await fxStamp('却下！', 'ng', 800); } }catch(e){}
   return r;
 }; })();
 
@@ -4334,7 +4335,7 @@ function flySnapshot(){
 function flyLabelRect(ownerIdx, word){
   const b = document.querySelector(`.lp-banner[data-owner="${ownerIdx}"]`);
   const z = b ? b.closest('.zone-wrap') : null; if(!z) return null;
-  const sp = [...z.querySelectorAll('.gy-link')].find(x=>x.textContent.includes(word));
+  const sp = [...z.querySelectorAll('.gy-link')].find(x=>x.offsetParent!==null && (x.dataset.w||x.textContent).includes(word));
   return sp ? sp.getBoundingClientRect() : null;
 }
 function flyDeckRect(){ // 自分のデッキ（手札パネルの「デッキ残り」）
@@ -4406,7 +4407,7 @@ function flyApply(prev){
       // 手札に来たカードの出どころ：墓地・除外から戻ったもの（サルベージ等）はそこから、それ以外（ドロー・サーチ）はデッキから飛ばす
       let src = deck;
       try{
-        const pl = _fxLast && _fxLast.p0===state.players[0] ? _fxLast : null;
+        const pl = _fxLast && (_fxLast.p0===state.players[0] || state.pvpnet) ? _fxLast : null;
         if(pl){ const gi = pl.gy.findIndex(g=>g.has(uid)); const bi = pl.bn.findIndex(g=>g.has(uid));
           const r = gi>=0 ? flyLabelRect(gi,'墓地') : bi>=0 ? flyLabelRect(bi,'墓地') : null; if(r) src = r; }
       }catch(e){}
@@ -4492,12 +4493,12 @@ function fxHandDrawBack(ownerIdx, n){
     const dx = (to.left+to.width/2)-(from.left+from.width/2), dy = (to.top+to.height/2)-(from.top+from.height/2);
     const an = d.animate([{transform:'translate(0,0) scale(.6) rotate(-8deg)',opacity:0},{opacity:1,offset:.2},{transform:`translate(${dx}px,${dy}px) scale(.9) rotate(6deg)`,opacity:.9,offset:.85},{transform:`translate(${dx}px,${dy}px) scale(.4)`,opacity:0}], {duration:flyDur(560), delay:flyDur(k*130), easing:'cubic-bezier(.25,.8,.25,1)', fill:'both'});
     an.onfinish = ()=>d.remove(); setTimeout(()=>d.remove(), 2200);
-    setTimeout(()=>{ const sp = [...document.querySelectorAll(`.lp-banner[data-owner="${ownerIdx}"]`)][0]; const z = sp && sp.closest('.zone-wrap'); const lb = z && [...z.querySelectorAll('.gy-link')].find(x=>x.textContent.includes('手札')); if(lb && lb.animate) lb.animate([{transform:'scale(1)'},{transform:'scale(1.3)',color:'#ffe27a'},{transform:'scale(1)'}], {duration:300}); }, flyDur(560+k*130));
+    setTimeout(()=>{ const sp = [...document.querySelectorAll(`.lp-banner[data-owner="${ownerIdx}"]`)][0]; const z = sp && sp.closest('.zone-wrap'); const lb = z && [...z.querySelectorAll('.gy-link')].find(x=>x.offsetParent!==null && (x.dataset.w||x.textContent).includes('手札')); if(lb && lb.animate) lb.animate([{transform:'scale(1)'},{transform:'scale(1.3)',color:'#ffe27a'},{transform:'scale(1)'}], {duration:300}); }, flyDur(560+k*130));
   }
 }
 function fxStateApply(prev){
   try{
-    if(!prev || !fxOk() || !state.players || prev.p0!==state.players[0]) return;
+    if(!prev || !fxOk() || !state.players || (prev.p0!==state.players[0] && !state.pvpnet)) return;   // 2人対戦は受け取るたびにプレイヤー情報が作り直されるので、同一判定を免除
     // LPの増減
     state.players.forEach((q,i)=>{
       const a = prev.lp[i], b = q.lp; if(a==null || a===b) return;
@@ -4514,16 +4515,32 @@ function fxStateApply(prev){
       if(dmg){
         const cc = document.querySelector('.ctrl-char');
         if(cc && cc.animate){
-          const shownIdx = (state.cpu && state.current===1) ? 1 : state.current;
+          const shownIdx = state.pvpnet ? state.pvpSeat : ((state.cpu && state.current===1) ? 1 : state.current);
           const mine = shownIdx===i, pw = Math.min(14, 5+Math.abs(diff)/400);
           cc.animate([{transform:'translate(0,0)',filter:'none'},{transform:`translate(${-pw}px,${pw*0.4}px) rotate(-2deg)`,filter:mine?'brightness(1.6) sepia(1) hue-rotate(-30deg) saturate(4)':'none'},{transform:`translate(${pw}px,${-pw*0.3}px) rotate(2deg)`},{transform:`translate(${-pw*0.6}px,0)`},{transform:`translate(${pw*0.4}px,0)`},{transform:'translate(0,0)',filter:'none'}], {duration:flyDur(520), easing:'ease-out'});
         }
       }
     });
+    // 墓地から除外へ（墓地のカードは盤面に並んでいないので、墓地の位置から光って消える演出を出す）
+    state.players.forEach((q,i)=>{
+      let k = 0;
+      (q.banished||[]).forEach(c=>{
+        if(k>=4 || !c || !prev.gy || !prev.gy[i] || !prev.gy[i].has(c.uid)) return;
+        const lab = flyLabelRect(i, '墓地'); if(!lab) return;
+        const w = 78, h = 112, cx = lab.left+lab.width/2, cy = lab.top+lab.height/2;
+        const from = {left:cx-w/2, top:cy-h/2, width:w, height:h};
+        let node; try{ node = renderCard(c, {location:'pick', owner:-1, locked:true}); }catch(e){ node = null; }
+        if(!node) return;
+        node.classList.remove('locked');
+        const g = flyGo(node, from, from, {ms:760, delay:k*120, s0:0.8, scale:1.45, o0:1, o1:0, ease:'ease-out'});
+        if(g){ g.style.filter = 'brightness(1.6) saturate(0.2)'; g.style.zIndex = '5'; }
+        k++;
+      });
+    });
     // 見えていない側（相手）のドロー：デッキ→手札のラベルへカードの裏が飛ぶ
     state.players.forEach((q,i)=>{
       const n = q.hand.length - prev.hand[i];
-      const shown = state.cpu ? i===0 : i===state.current;
+      const shown = state.pvpnet ? i===state.pvpSeat : (state.cpu ? i===0 : i===state.current);
       if(n>0 && !shown && n<=5) fxHandDrawBack(i, n);
     });
     // 伏せカードが表になった（罠・伏せ効果の発動）：場でくるっとめくれる
@@ -4536,7 +4553,7 @@ function fxStateApply(prev){
     });
   } catch(err){ console.error('fxStateApply', err); }
 }
-// 大きなスタンプ文字（異議あり！／通った！／却下！）
+// 大きなスタンプ文字（異議あり！／待った！／却下！）
 function fxStamp(text, kind, ms){
   return new Promise(res=>{
     if(!fxOk()){ res(); return; }
@@ -4675,6 +4692,7 @@ function renderCore(){
   portraitBtn.title = document.body.classList.contains('portraits-hidden') ? '立ち絵を表示' : '立ち絵を非表示';
   portraitBtn.onclick = ()=>{ document.body.classList.toggle('portraits-hidden'); render(); };
   if(state.pvpnet){ const sb = el('button','icon-btn'); sb.innerHTML = '&#127987;'; sb.title = '降参'; sb.onclick = ()=>pvpnSurrenderAsk(); btnGroup.appendChild(sb); }
+  if(!state.pvpnet && !(state.modal && (state.modal.gameOver || state.modal.campaignResult))){ const sb = el('button','icon-btn'); sb.innerHTML = '&#127987;'; sb.title = '降参'; sb.onclick = ()=>soloSurrenderAsk(); btnGroup.appendChild(sb); }
   btnGroup.appendChild(settingsBtn);
   btnGroup.appendChild(logBtn);
   btnGroup.appendChild(portraitBtn);
@@ -4767,6 +4785,7 @@ function renderLogPanel(){
 }
 
 
+const APP_VERSION = 'v187';
 function renderModeSelect(){
   const wrap = el('div','player-zone');
   wrap.style.maxWidth = '520px';
@@ -4794,6 +4813,7 @@ function renderModeSelect(){
   add('📘 ルール説明（遊び方・召喚・バトルなど）', ()=>{ state.mode='rules'; render(); });
   add('⚙ 設定（AI判定の方式・ブラウザ内AIの読み込みなど）', ()=>openAiSettingsModal());
   add('🛠 デバッグ対戦（カード効果・固定ルートの確認用）', ()=>{ setRule('standard'); state.mode='campaign'; state.campaignScreen='debugSetup'; render(); });
+  const ver = el('div'); ver.textContent = APP_VERSION; ver.style.cssText = 'text-align:right;font-size:11px;color:var(--muted);opacity:.7;margin-top:6px'; wrap.appendChild(ver);
   return wrap;
 }
 
@@ -5971,27 +5991,27 @@ function renderZone(player, ownerIdx){
   const title = el('div','zone-title');
   const gySpan = el('span');
   gySpan.innerHTML = `<span class="gy-link zl-btn"><i class="zl-ic">🪦</i>墓地 ${player.graveyard.length}</span>`;
-  gySpan.style.cursor = 'pointer';
+  gySpan.style.cursor = 'pointer'; gySpan.className = 'zl-pc';
   gySpan.onclick = ()=>showGraveyard(player);
   const deckSpan = el('span');
   deckSpan.innerHTML = `<span class="gy-link zl-plain" style="cursor:default;"><i class="zl-ic">🂠</i>デッキ残り ${player.deck.length}</span>`;
   const exSpan = el('span');
   exSpan.innerHTML = `<span class="gy-link zl-btn"><i class="zl-ic">✨</i>EX ${player.extraDeck.length}</span>`;
-  exSpan.style.cursor = 'pointer';
+  exSpan.style.cursor = 'pointer'; exSpan.className = 'zl-pc';
   exSpan.onclick = ()=>showExtraDeck(player);
   title.appendChild(deckSpan);
   title.appendChild(exSpan);
   if(player.banished.length>0){
     const banSpan = el('span');
     banSpan.innerHTML = `<span class="gy-link zl-btn"><i class="zl-ic">🌀</i>除外 ${player.banished.length}</span>`;
-    banSpan.style.cursor = 'pointer';
+    banSpan.style.cursor = 'pointer'; banSpan.className = 'zl-pc';
     banSpan.onclick = ()=>showBanished(player);
     title.appendChild(banSpan);
   }
   if(state.cpu && ownerIdx===1){
     const handSpan = el('span');
     handSpan.innerHTML = `<span class="gy-link zl-btn"><i class="zl-ic">🖐</i>手札 ${player.hand.length}枚</span>`;
-    handSpan.style.cursor = 'pointer';
+    handSpan.style.cursor = 'pointer'; handSpan.className = 'zl-pc';
     handSpan.onclick = ()=>showOpponentHand(player);
     title.appendChild(handSpan);
   }
@@ -6051,7 +6071,20 @@ function renderZone(player, ownerIdx){
   });
 
   fieldRow.appendChild(mGroup);
-  fieldRow.appendChild(stGroup);
+  // スマホ：EX・手札・墓地・除外を、アイコンと枚数だけで魔法罠ゾーンの上の空きに表示（除外は0枚でも常に表示）
+  const stats = el('div','zone-stats');
+  const addStat = (w, ic, n, onclick)=>{
+    const b = el('span','gy-link zl-btn'+(onclick?'':' zl-plain')); b.dataset.w = w; b.title = w;
+    b.innerHTML = `<i class="zl-ic">${ic}</i>${n}`;
+    if(onclick){ b.style.cursor='pointer'; b.onclick = onclick; }
+    stats.appendChild(b);
+  };
+  addStat('エクストラ','✨', player.extraDeck.length, ()=>showExtraDeck(player));
+  addStat('手札','🖐', (player.hand||[]).length, (state.cpu && ownerIdx===1) ? ()=>showOpponentHand(player) : null);
+  addStat('墓地','🪦', player.graveyard.length, ()=>showGraveyard(player));
+  addStat('除外','🌀', player.banished.length, ()=>showBanished(player));
+  const stCol = el('div','st-col'); stCol.appendChild(stats); stCol.appendChild(stGroup);   // 魔法罠ゾーンのすぐ上に統計を置くための入れ物（PCでは無効）
+  fieldRow.appendChild(stCol);
   zone.appendChild(fieldRow);
 
   return zone;
@@ -6116,6 +6149,9 @@ function renderCard(c, ctx){
     }
   } else {
     const isHand = ctx.location==='hand';
+    if(ctx.location==='field' && c.type==='monster' && !ctx.locked && CARD_GIFS[c.name]){
+      const gi = document.createElement('img'); gi.className = 'card-gif'; card.classList.add('has-gif'); gi.src = CARD_GIFS[c.name]; gi.alt = ''; gi.draggable = false; card.appendChild(gi);
+    }
     if(c.art){
       card.style.backgroundImage = `linear-gradient(180deg, rgba(20,18,26,0) ${isHand?'45%':'55%'}, rgba(20,18,26,0.9) 100%), url('${c.art}')`;
       card.style.backgroundSize = 'cover';
@@ -6132,7 +6168,8 @@ function renderCard(c, ctx){
       header.appendChild(costBadge);
       header.appendChild(name);
       const pos = el('div','card-pos');
-      pos.textContent = c.position==='defense' ? '守備' : '攻撃';
+      { const isDef = c.position==='defense'; const dc = statDiffClass(c, isDef?'def':'atk');
+        pos.innerHTML = `<span class="pos-label">${isDef?'守備':'攻撃'}</span><span class="pos-val ${dc}">${isDef?c.def:c.atk}</span>`; }
       header.appendChild(pos);
       card.appendChild(header);
     } else {
@@ -6154,10 +6191,13 @@ function renderCard(c, ctx){
             card.appendChild(bdg);
           } } 
       } else {
-        const costBadge = el('div','hand-cost-badge');
-        costBadge.textContent = (c.attribute ? `C${c.cost} / ${ATTRIBUTE_LABELS[c.attribute]||c.attribute}` : `C${c.cost}`) + (c.race ? ` / ${c.race}` : '');
-        card.appendChild(costBadge);
+        // 手札：絵を隠さないよう、左上=コスト／右上=攻撃力／左下=守備力 だけを小さく表示（属性・種族は詳細で確認）
+        const hc = el('div','hand-mini hm-cost'); hc.textContent = c.cost != null ? c.cost : ''; card.appendChild(hc);
+        const ha = el('div','hand-mini hm-atk '+statDiffClass(c,'atk')); ha.textContent = c.atk; card.appendChild(ha);
+        const hd = el('div','hand-mini hm-def '+statDiffClass(c,'def')); hd.textContent = c.def; card.appendChild(hd);
       }
+    } else if(isHand){
+      const ht = el('div','hand-mini hm-type '+(c.type==='spell'?'hm-spell':'hm-trap')); ht.textContent = c.type==='spell' ? '魔' : '罠'; card.appendChild(ht);
     } else if(!isHand){
       const txt = el('div','card-text');
       txt.textContent = c.effect;
@@ -6247,7 +6287,7 @@ function onCardClick(c, ctx){
       }
       const attackerUid = sel.attackerUid;
       const targetUid = c.uid;
-      state.selection = null;
+      state.selection = null; state._fdWeakSkip = false;
       if(freeDeclOk() && FREE_DECL_WHEN.attack){
         offerAttackChoice(attackerUid, targetUid);
       } else {
@@ -8151,7 +8191,33 @@ function declareAttack(attackerUid, targetUid){
   declareAttackCore(attackerUid, targetUid);
 }
 
+// 自分の攻撃で、相手モンスターのほうが強い（このままだと勝てない）とき、自由宣言を出せる（攻撃力アップなど）。相手に異議がなければ、それで倒せる
+function weakAttackOffer(attackerUid, targetUid){
+  if(state._fdWeakSkip){ state._fdWeakSkip = false; return false; }
+  if(!(FREE_DECL_WHEN.attackWeak && state.cpu && !state.pvp && state.current===0 && freeDeclOk() && fdLeft(0).declare>0)) return false;
+  const a = me().field.find(c=>c && c.uid===attackerUid), t = targetUid ? foe().field.find(c=>c && c.uid===targetUid) : null;
+  if(!a || !t) return false;
+  const wins = t.position==='defense' ? a.atk > t.def : a.atk >= t.atk;
+  if(wins) return false;
+  const tStat = t.position==='defense' ? `DEF ${t.def}` : `ATK ${t.atk}`;
+  const go = (res)=>{ state._fdWeakSkip = true; resolveFreeDeclareAttack(attackerUid, targetUid, res); };
+  const ask = ()=>showModal('自由宣言で攻撃力を上げますか？',
+    `${a.name}（ATK ${a.atk}）が${t.name}（${tStat}・${t.position==='defense'?'守備':'攻撃'}表示）を攻撃します。このままでは勝てません。\n自由宣言（攻撃力アップなど）をして、相手に異議がなければ、倒せるかもしれません。`,
+    ()=>{ closeModal(); openFreeDeclareModal({
+        title: `${a.name}の自由宣言（攻撃を通す）`,
+        scene: `${a.name}（ATK${a.atk}）が、自分より強い${t.name}（${tStat}）に攻撃しようとする状況`,
+        actorCard: a, targetCard: t,
+        allowedEffects: ['atkUp', t.position==='defense' ? 'defDown' : 'atkDown'],
+        declarerIdx: 0,
+        onResolve: (result)=>{ if(result===FREE_DECLARE_CANCELLED){ ask(); return; } go(result || null); }
+      }); },
+    {okLabel:'🎤 自由宣言する', cancelLabel:'そのまま攻撃する', onCancel:()=>{ closeModal(); state._fdWeakSkip = true; declareAttackCore(attackerUid, targetUid); }});
+  ask();
+  return true;
+}
+
 function declareAttackCore(attackerUid, targetUid){
+  if(weakAttackOffer(attackerUid, targetUid)) return;
   state._atkUid = attackerUid;
   const defenderIdx = opp();
   const defender = state.players[defenderIdx];
@@ -9545,7 +9611,9 @@ function cpuExtraSummonOk(p, card){
 function cpuIgnitionGate(p, card, types, onlyId){
   const gateKey = card.uid + (card.isAceFx ? ':ace' : '') + (card.isFx2 ? ':fx2' : ''); // エース効果・効果②は呼ぶたびに作り直される仮想カードなので、目印はuidで持つ（本体に付けると無限ループになる）
   if(state._aceGateKey===gateKey){ state._aceGateKey = null; return false; }
-  if(!findUsableAce(opp(), 'monster')) return false;
+  // 相手（人間）にエースがいなくても、自由宣言のチャンスを出せるとき（破壊・除外などで自分のモンスターが場を離れそうなとき）はゲートを通す
+  const fdChance = !!(state.cpu && state.current===1 && aiConfigured() && FREE_DECL_WHEN.monsterFxLeave && freeDeclLeavesField(card) && state.players[0].field.some(Boolean) && fdLeft(0).declare>0);
+  if(!findUsableAce(opp(), 'monster') && !fdChance) return false;
   aceNegateGate({
     kind:'monster', card, activatorIdx:state.current,
     onProceed: ()=>{ state._aceGateKey = gateKey; cpuTryMonsterIgnitionOnce(p, types, onlyId); },
@@ -11261,7 +11329,7 @@ function engineQuestion(){
       if(fs.stage==='monster') return {kind:'chooseOption', to:idx, purpose:'fusionMonster', title:m.title||'', options:opts.map(o=>o.fm.name), optionUids:opts.map(o=>o.fm.uid), noMaterial:(from==='fieldAll')};
       const fm=sel.fm, sy=!!card.synchro, vars=fusionVariants(fm, sy), allSlots=vars.flat();
       const cands = fusionPool(card, idx, from, true).filter(e=>allSlots.some(s=>fusionSlotMatches(s, e.c, e.anyOpp ? 'field' : e.zone)));
-      return {kind:'chooseCards', to:idx, purpose:'fusion-material', fmUid:fm.uid, min:fusionMinLen(fm, sy), max:vars[vars.length-1].length, chosen:fs.chosen.slice(), pool:cands.map(e=>e.c.uid), poolInfo:cands.map(e=>({uid:e.c.uid, zone:e.zone}))};
+      return {kind:'chooseCards', to:idx, purpose:'fusion-material', fmUid:fm.uid, sy:sy, min:fusionMinLen(fm, sy), max:vars[vars.length-1].length, chosen:fs.chosen.slice(), pool:cands.map(e=>e.c.uid), poolInfo:cands.map(e=>({uid:e.c.uid, zone:e.zone}))};
     }
     if(m.attrChange){
       const ac=m.attrChange;
@@ -12877,13 +12945,17 @@ function renderModal(){
       list.appendChild(empty);
     }
     state.modal.graveyard.forEach(c=>{
-      const row = el('div');
+      const row = el('div'); row.className = 'gy-row';
       row.style.padding = '6px 8px';
       row.style.background = 'var(--panel2)';
       row.style.borderRadius = '5px';
       row.style.borderLeft = `3px solid ${c.type==='monster'?'var(--gold-dim)':c.type==='spell'?'var(--blue)':'var(--crimson)'}`;
       const typeLabel = {monster:'モンスター', spell:'魔法', trap:'罠'}[c.type];
-      row.innerHTML = `<strong style="font-size:13px;">${c.name}</strong> <span style="font-size:11px;color:var(--muted);">（${typeLabel}${c.type==='monster'?` ATK${c.atk}/DEF${c.def}`:''}）</span>` + (c.isFusion ? `<div style="font-size:11px;color:var(--muted);">素材: ${fusionRecipeText(c)}</div>` : '');
+      const body = el('div'); body.style.cssText = 'flex:1;min-width:0;';
+      body.innerHTML = `<strong style="font-size:13px;">${c.name}</strong> <span style="font-size:11px;color:var(--muted);">（${typeLabel}${c.type==='monster'?` ATK${c.atk}/DEF${c.def}`:''}）</span>` + (c.isFusion ? `<div style="font-size:11px;color:var(--muted);">素材: ${fusionRecipeText(c)}</div>` : '');
+      const _art = c.art || ((typeof CARD_ARTS!=='undefined') ? CARD_ARTS[c.id] : null);   // 左に、行の高さいっぱいのカード画像
+      const th = el('div','gy-thumb'); if(_art) th.style.backgroundImage = `url('${_art}')`; else th.textContent = '🂠';
+      row.appendChild(th); row.appendChild(body);
       row.style.cursor = 'pointer';
       row.onclick = ()=>showCardDetail(c, state.modal);
       list.appendChild(row);
